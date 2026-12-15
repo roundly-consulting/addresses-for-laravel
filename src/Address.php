@@ -131,24 +131,34 @@ class Address extends Model
         return $this->getConnection()->transaction(function () use ($reset): bool {
             $reset();
 
-            $stored = $this->newModelQuery()->whereKey($this->getKey())->first();
+            // Locked, and checked again under the lock: a stale copy of an address another
+            // restore brought back, or one deleted for good, restores nothing.
+            $stored = $this->newModelQuery()->whereKey($this->getKey())->lockForUpdate()->first();
 
-            if ($stored instanceof self) {
-                $locked = null;
-
-                if ($stored->trashed() && $stored->is_primary) {
-                    [$stored, $locked] = PrimaryGroup::lockWith($stored);
-                }
-
-                $self = $locked?->first(fn (Address $row): bool => $row->is($stored)) ?? $stored;
-                $taken = $locked?->contains(fn (Address $row): bool => ! $row->is($stored) && $row->is_primary && ! $row->trashed()) ?? false;
-
-                // The stored flag becomes the original, whatever the caller's copy says, so the
-                // restore's own save writes a yield — and a cancelled restore writes nothing.
-                $this->forceFill(['is_primary' => $self->is_primary])
-                    ->syncOriginalAttribute('is_primary')
-                    ->forceFill(['is_primary' => $self->is_primary && ! $taken]);
+            if (! $stored instanceof self || ! $stored->trashed()) {
+                return false;
             }
+
+            $locked = null;
+
+            if ($stored->is_primary) {
+                [$stored, $locked] = PrimaryGroup::lockWith($stored);
+            }
+
+            $self = $locked?->first(fn (Address $row): bool => $row->is($stored));
+
+            if ($locked !== null && (! $self instanceof self || ! $self->trashed())) {
+                return false;
+            }
+
+            $self ??= $stored;
+            $taken = $locked?->contains(fn (Address $row): bool => ! $row->is($stored) && $row->is_primary && ! $row->trashed()) ?? false;
+
+            // The stored flag becomes the original, whatever the caller's copy says, so the
+            // restore's own save writes a yield — and a cancelled restore writes nothing.
+            $this->forceFill(['is_primary' => $self->is_primary])
+                ->syncOriginalAttribute('is_primary')
+                ->forceFill(['is_primary' => $self->is_primary && ! $taken]);
 
             return (bool) $this->restoreTrashed();
         }, 3);

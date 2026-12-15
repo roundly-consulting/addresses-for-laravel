@@ -209,6 +209,27 @@ describe('restoring a deleted primary', function (): void {
         ],
     ]);
 
+    it('restores nothing from a stale copy of an address another restore already brought back', function (): void {
+        $address = deletedBillingPrimary($entity = TestModel::create());
+        $stale = Address::withTrashed()->findOrFail($address->id);
+        expect($address->restore())->toBeTrue();
+        Event::fake([PrimaryAddressChanged::class]);
+
+        expect($stale->restore())->toBeFalse();
+
+        Event::assertNotDispatched(PrimaryAddressChanged::class);
+        expect(Addresses::for($entity)->primary(AddressType::Billing)?->is($address))->toBeTrue();
+    });
+
+    it('restores nothing from a stale copy of an address deleted for good', function (): void {
+        $address = deletedBillingPrimary(TestModel::create());
+        $stale = Address::withTrashed()->findOrFail($address->id);
+        Address::withTrashed()->findOrFail($address->id)->forceDelete();
+
+        expect($stale->restore())->toBeFalse()
+            ->and(Address::withTrashed()->find($address->id))->toBeNull();
+    });
+
     it('dispatches nothing for a restore a host transaction rolls back', function (): void {
         $address = deletedBillingPrimary(TestModel::create());
         $log = listenToAddressEvents();

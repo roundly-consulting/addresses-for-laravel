@@ -6,6 +6,12 @@ All notable changes to `addresses-for-laravel` are documented in this file. The 
 
 ## Unreleased
 
+### Fixed
+
+- `Address::restore()` locks the row and checks it again under the lock: a stale copy of an address another
+  restore already brought back, or one deleted for good, restores nothing and returns `false`, so two racing
+  restores no longer both report success or dispatch `PrimaryAddressChanged` twice.
+
 ## 2.1.0 - 2026-11-11
 
 ### Added
