@@ -8,6 +8,11 @@ All notable changes to `addresses-for-laravel` are documented in this file. The 
 
 ### Fixed
 
+- Address text longer than its 255-character column (`name`, `city`, `street`, `postal_code`, `country_iso`,
+  counted in characters) is refused by `AddressData` with a `ValidationException` (422, under the field's key,
+  message `addresses::validation.too_long` in en + sk) before any write, instead of a database error on PostgreSQL
+  and MySQL or a silent write on SQLite. Same rule as the Rust twin's `TooLong`.
+
 - `Address::restore()` locks the row and checks it again under the lock: a stale copy of an address another
   restore already brought back, or one deleted for good, restores nothing and returns `false`, so two racing
   restores no longer both report success or dispatch `PrimaryAddressChanged` twice.

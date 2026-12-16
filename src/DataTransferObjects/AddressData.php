@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace RoundlyConsulting\Addresses\DataTransferObjects;
 
 use Illuminate\Support\Collection;
+use Illuminate\Validation\ValidationException;
 use RoundlyConsulting\Addresses\Address;
 use RoundlyConsulting\Addresses\Enums\AddressType;
 use RoundlyConsulting\Addresses\Exceptions\InvalidAddressTypeException;
@@ -17,6 +18,11 @@ use RoundlyConsulting\PackageToolkit\Support\Config;
 final readonly class AddressData
 {
     /**
+     * The most characters a text field holds: its `varchar(255)` column.
+     */
+    public const int MAX_LENGTH = 255;
+
+    /**
      * The type: its AddressType case for a built-in key, the key itself for a custom type
      * configured in `addresses.types`. `typeKey()` is the string either way.
      */
@@ -27,6 +33,7 @@ final readonly class AddressData
      * @param  Collection<array-key, mixed>|null  $meta
      *
      * @throws InvalidAddressTypeException when the type (or, with none given, the configured default) is not configured
+     * @throws ValidationException when a text field is longer than its 255-character column (a 422)
      */
     public function __construct(
         public string $city,
@@ -39,6 +46,14 @@ final readonly class AddressData
         public ?Collection $meta = null,
     ) {
         $this->type = $type === null ? DefaultAddressType::type() : AddressTypes::resolve($type);
+
+        self::ensureFits([
+            'name' => $name ?? '',
+            'city' => $city,
+            'street' => $street,
+            'postal_code' => $postalCode,
+            'country_iso' => $countryIso,
+        ]);
     }
 
     /**
@@ -50,6 +65,7 @@ final readonly class AddressData
      *
      * @throws InvalidCountryException when normalisation is on and the code is not two or three letters
      * @throws InvalidAddressTypeException when the type (or, with none given, the configured default) is not configured
+     * @throws ValidationException when a trimmed text field is longer than its 255-character column (a 422)
      */
     public static function make(
         string $city,
@@ -101,6 +117,26 @@ final readonly class AddressData
             'country_iso' => $this->countryIso,
             'meta' => $this->meta,
         ];
+    }
+
+    /**
+     * Every text field fits its `varchar(255)` column, counted in characters as PostgreSQL and
+     * MySQL count them: an over-long value is a 422 on every engine, before any write, instead
+     * of a database error on PostgreSQL and MySQL and a silent write on SQLite.
+     *
+     * @param  array<string, string>  $fields
+     *
+     * @throws ValidationException
+     */
+    private static function ensureFits(array $fields): void
+    {
+        foreach ($fields as $field => $value) {
+            if (mb_strlen($value, 'UTF-8') > self::MAX_LENGTH) {
+                throw ValidationException::withMessages([
+                    $field => __('addresses::validation.too_long', ['field' => $field, 'max' => self::MAX_LENGTH]),
+                ]);
+            }
+        }
     }
 
     private static function resolveCountry(string $countryIso): string
