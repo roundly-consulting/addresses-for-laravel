@@ -6,6 +6,8 @@ All notable changes to `addresses-for-laravel` are documented in this file. The 
 
 ## Unreleased
 
+## 2.1.1 - 2026-12-16
+
 ### Fixed
 
 - Address text longer than its 255-character column (`name`, `city`, `street`, `postal_code`, `country_iso`,
